@@ -2,6 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -92,7 +93,7 @@ describe('the server', () => {
       headers: { ...sign('POST', '/api/v1/venice/chat/completions?x=1', body), 'content-type': 'application/json', 'x-venice-tee-client-pub-key': 'abc' },
       body
     })
-    expect([res.status, res.headers.get('content-type'), res.headers.get('x-venice-request-id')]).toEqual([200, 'text/event-stream', 'r1'])
+    expect([res.status, res.headers.get('content-type'), res.headers.get('x-request-id')]).toEqual([200, 'text/event-stream', 'r1'])
     const pieces = await readPieces(res)
     expect(pieces.join('')).toBe('data: {"n":1}\n\ndata: {"n":2}\n\ndata: [DONE]\n\n')
     expect(pieces.length).toBeGreaterThan(1)
@@ -145,6 +146,118 @@ describe('the server', () => {
     expect(Object.keys(headers).filter(name => !(name in needed) && !ofFetch.includes(name))).toEqual(['authorization'])
     expect(JSON.stringify(headers)).not.toMatch(/203\.0\.113\.7|caller/)
     await app.stop()
+  })
+
+  it('returns the headers a caller needs, and no other', async () => {
+    const needed = [
+      'content-type',
+      'content-disposition',
+      'cache-control',
+      'x-content-type-options',
+      'vary',
+      'retry-after',
+      'x-ratelimit-limit',
+      'x-ratelimit-remaining',
+      'x-ratelimit-reset',
+      'x-ratelimit-resets',
+      'x-ratelimit-limit-requests',
+      'x-ratelimit-remaining-requests',
+      'x-ratelimit-reset-requests',
+      'x-ratelimit-limit-tokens',
+      'x-ratelimit-remaining-tokens',
+      'x-ratelimit-reset-tokens',
+      'x-ratelimit-type',
+      'x-request-id',
+      'x-inference-request-id',
+      'idempotent-replayed',
+      'x-venice-tee',
+      'x-venice-tee-provider',
+      'x-venice-tee-hardware',
+      'x-venice-tee-e2ee-version',
+      'x-venice-tee-model-pub-key',
+      'x-venice-tee-signing-algo',
+      'x-e2ee-applied',
+      'x-e2ee-version',
+      'x-e2ee-algo',
+      'x-venice-model-id',
+      'x-venice-model-name',
+      'x-venice-ignored-parameters',
+      'x-venice-responses-lane',
+      'x-venice-responses-compat-reason',
+      'x-venice-enhanced-prompt',
+      'x-venice-inference-time',
+      'x-venice-suggested-model-ids',
+      'x-venice-rpc-credits',
+      'x-venice-rpc-cost-usd',
+      'deprecation',
+      'sunset',
+      'link',
+      'x-venice-deprecated',
+      'x-venice-deprecated-replacement',
+      'x-venice-model-deprecation-date',
+      'x-venice-model-deprecation-warning',
+      'x-next-cursor',
+      'x-pagination-limit',
+      'x-pagination-page',
+      'x-pagination-total',
+      'x-pagination-total-pages',
+      'x-venice-is-blurred',
+      'x-venice-is-content-violation',
+      'x-venice-is-adult-model-content-violation',
+      'x-venice-contains-minor',
+      'x-venice-content-violation-count',
+      'x-venice-audio-format',
+      'x-venice-audio-duration',
+      'x-venice-audio-subtitle',
+      'x-venice-is-draft',
+      'x-venice-draft-task-id',
+      'x-venice-draft-expires-at',
+      'x-venice-can-upgrade-to-hd'
+    ]
+    const sent = Object.fromEntries(needed.map((name, index) => [name, `v${index}`]))
+    const stub = await startStub((_request, res) => {
+      res.writeHead(429, { ...sent, 'x-unheard-of': 'u1' })
+      res.end('{"error":"slow down"}')
+    })
+    const app = await start(config({ veniceBaseUrl: stub.url }))
+    const path = '/api/v1/venice/chat/completions'
+    const res = await fetch(`${app.origin}${path}`, { method: 'POST', headers: sign('POST', path, 'x'), body: 'x' })
+    expect([res.status, await res.text()]).toEqual([429, '{"error":"slow down"}'])
+    const ofNode = ['connection', 'date', 'keep-alive', 'transfer-encoding']
+    expect(Object.fromEntries([...res.headers].filter(([name]) => !ofNode.includes(name)))).toEqual(sent)
+    await app.stop()
+    await stub.stop()
+  })
+
+  it('returns a compressed answer decoded, without its encoding and length', async () => {
+    const stub = await startStub((_request, res) => {
+      const zipped = gzipSync('{"ok":true}')
+      res.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip', 'content-length': zipped.length })
+      res.end(zipped)
+    })
+    const app = await start(config({ veniceBaseUrl: stub.url }))
+    const path = '/api/v1/venice/models'
+    const res = await fetch(`${app.origin}${path}`, { headers: sign('GET', path, '') })
+    expect(['content-type', 'content-encoding', 'content-length'].map(name => res.headers.get(name))).toEqual(['application/json', null, null])
+    expect(await res.json()).toEqual({ ok: true })
+    await app.stop()
+    await stub.stop()
+  })
+
+  it('answers 502 when Venice redirects', async () => {
+    const stub = await startStub((_request, res) => {
+      res.writeHead(308, { location: 'https://example.com/elsewhere' })
+      res.end('moved')
+    })
+    const app = await start(config({ veniceBaseUrl: stub.url }))
+    const printed = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const path = '/api/v1/venice/models'
+    const res = await fetch(`${app.origin}${path}`, { headers: sign('GET', path, ''), redirect: 'manual' })
+    expect([res.status, await res.json()]).toEqual([502, { error: 'Venice did not answer' }])
+    expect(printed.mock.calls).toEqual([['venice answered with a redirect: 308']])
+    printed.mockRestore()
+    await app.stop()
+    await stub.stop()
   })
 
   it('serves no provider at a path that names none', async () => {

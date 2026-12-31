@@ -38,7 +38,7 @@ signature.
 `${veniceBaseUrl}/api/v1/<path>` with the same method, query and body, and with
 `Authorization: Bearer <veniceApiKey>`. Venice's answer streams back as it
 arrives, so server-sent events work. A caller that disconnects cancels the
-request to Venice; Venice not answering is a `502`. A path that would leave
+request to Venice; Venice not answering, or redirecting, is a `502`. A path that would leave
 Venice's `/api/v1` is a `404`.
 
 **Headers.** The server forwards only the headers Venice needs: `Accept`,
@@ -48,6 +48,15 @@ chats, `X-Venice-TEE-Client-Pub-Key`, `X-Venice-TEE-Model-Pub-Key`,
 `X-Venice-TEE-Signing-Algo` and `X-Venice-TEE-E2EE-Version`, or Venice's other
 names for these four, `X-Client-Pub-Key`, `X-Model-Pub-Key`, `X-Signing-Algo`
 and `X-Encryption-Version`; and `X-Encrypt-All-Fields`.
+
+The caller receives the headers it needs from Venice's answer: the body's
+`Content-Type`, `Content-Disposition`, `Cache-Control`, `Vary` and
+`X-Content-Type-Options`; `Retry-After` and Venice's rate-limit headers;
+`X-Request-Id`, `X-Inference-Request-Id` and `Idempotent-Replayed`; the enclave
+and encryption headers of an encrypted chat; and those that say how a request
+was served, what is deprecated, which page of a list this is, and what an
+image, audio or video result is. `RETURNED` in `src/proxy.ts` names each one.
+The body arrives decoded, so its encoding and length are not Venice's.
 
 ## 0G
 

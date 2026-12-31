@@ -89,7 +89,7 @@ export function answerAndHang(res: ServerResponse): void {
 
 /** A stand-in for Venice, answering by path. */
 export function answerAsVenice(request: Seen, res: ServerResponse): void {
-  if (request.url.startsWith('/api/v1/chat/completions') && request.body.includes('"stream":true')) answerStream(res, { 'x-venice-request-id': 'r1' })
+  if (request.url.startsWith('/api/v1/chat/completions') && request.body.includes('"stream":true')) answerStream(res, { 'x-request-id': 'r1', 'x-unheard-of': 'u1' })
   else if (request.url.startsWith('/api/v1/hang')) answerAndHang(res)
   else if (request.url.startsWith('/api/v1/missing')) answerJson(res, 404, { error: 'no such thing' })
   else answerJson(res, 200, { ok: true })
