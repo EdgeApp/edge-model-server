@@ -30,19 +30,84 @@ const FORWARDED = [
   'x-venice-tee-signing-algo',
   'x-venice-unknown-parameters'
 ]
-/** Venice's headers the caller does not receive: those of one connection, and those fetch made untrue by decoding the body. */
-const NOT_RETURNED = new Set([
-  'connection',
-  'keep-alive',
-  'proxy-authenticate',
-  'proxy-authorization',
-  'te',
-  'trailer',
-  'transfer-encoding',
-  'upgrade',
-  'content-encoding',
-  'content-length'
-])
+/**
+ * Venice's headers the caller receives, from Venice's API reference and the
+ * names its answers expose to browsers. The body's encoding and length are left
+ * out, as fetch has decoded the body.
+ */
+const RETURNED = [
+  // The body, and how it may be kept.
+  'content-type',
+  'content-disposition',
+  'cache-control',
+  'x-content-type-options',
+  'vary',
+  // When to send the next request.
+  'retry-after',
+  'x-ratelimit-limit',
+  'x-ratelimit-remaining',
+  'x-ratelimit-reset',
+  'x-ratelimit-resets',
+  'x-ratelimit-limit-requests',
+  'x-ratelimit-remaining-requests',
+  'x-ratelimit-reset-requests',
+  'x-ratelimit-limit-tokens',
+  'x-ratelimit-remaining-tokens',
+  'x-ratelimit-reset-tokens',
+  'x-ratelimit-type',
+  // Which request this answers.
+  'x-request-id',
+  'x-inference-request-id',
+  'idempotent-replayed',
+  // An encrypted chat's enclave.
+  'x-venice-tee',
+  'x-venice-tee-provider',
+  'x-venice-tee-hardware',
+  'x-venice-tee-e2ee-version',
+  'x-venice-tee-model-pub-key',
+  'x-venice-tee-signing-algo',
+  'x-e2ee-applied',
+  'x-e2ee-version',
+  'x-e2ee-algo',
+  // How the request was served.
+  'x-venice-model-id',
+  'x-venice-model-name',
+  'x-venice-ignored-parameters',
+  'x-venice-responses-lane',
+  'x-venice-responses-compat-reason',
+  'x-venice-enhanced-prompt',
+  'x-venice-inference-time',
+  'x-venice-suggested-model-ids',
+  'x-venice-rpc-credits',
+  'x-venice-rpc-cost-usd',
+  // What Venice is about to withdraw.
+  'deprecation',
+  'sunset',
+  'link',
+  'x-venice-deprecated',
+  'x-venice-deprecated-replacement',
+  'x-venice-model-deprecation-date',
+  'x-venice-model-deprecation-warning',
+  // The pages of a list.
+  'x-next-cursor',
+  'x-pagination-limit',
+  'x-pagination-page',
+  'x-pagination-total',
+  'x-pagination-total-pages',
+  // Image, audio and video results.
+  'x-venice-is-blurred',
+  'x-venice-is-content-violation',
+  'x-venice-is-adult-model-content-violation',
+  'x-venice-contains-minor',
+  'x-venice-content-violation-count',
+  'x-venice-audio-format',
+  'x-venice-audio-duration',
+  'x-venice-audio-subtitle',
+  'x-venice-is-draft',
+  'x-venice-draft-task-id',
+  'x-venice-draft-expires-at',
+  'x-venice-can-upgrade-to-hd'
+]
 
 export type Fetch = typeof fetch
 
@@ -105,7 +170,8 @@ export async function streamBody(provider: string, upstream: globalThis.Response
 /**
  * Sends an authenticated request on to Venice and streams the answer back:
  * same method, path, query and body, the headers Venice needs, and the server's
- * Venice key. A caller that goes away cancels the request to Venice.
+ * Venice key; back come the headers the caller needs. A caller that goes away
+ * cancels the request to Venice.
  */
 export function proxyToVenice(config: ServerConfig, fetchImpl: Fetch = fetch) {
   return async (req: Request, res: Response): Promise<void> => {
@@ -132,10 +198,19 @@ export function proxyToVenice(config: ServerConfig, fetchImpl: Fetch = fetch) {
       return
     }
 
+    // A caller that followed a redirect would reach Venice without the server's key.
+    if (upstream.status >= 300 && upstream.status < 400) {
+      await upstream.body?.cancel().catch(() => {})
+      console.error(`venice answered with a redirect: ${upstream.status}`)
+      res.status(502).json({ error: 'Venice did not answer' })
+      return
+    }
+
     res.status(upstream.status)
-    upstream.headers.forEach((value, name) => {
-      if (!NOT_RETURNED.has(name.toLowerCase())) res.setHeader(name, value)
-    })
+    for (const name of RETURNED) {
+      const value = upstream.headers.get(name)
+      if (value != null) res.setHeader(name, value)
+    }
     await streamBody('venice', upstream, res, signal)
   }
 }

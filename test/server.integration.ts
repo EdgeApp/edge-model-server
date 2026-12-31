@@ -85,6 +85,7 @@ describe('the built server', () => {
     const pieces = await readPieces(res)
     expect([res.status, pieces.join('')]).toEqual([200, STREAMED])
     expect(pieces.length).toBeGreaterThan(1)
+    expect(['content-type', 'x-request-id', 'x-unheard-of'].map(name => res.headers.get(name))).toEqual(['text/event-stream', 'r1', null])
     expect(venice.seen.map(({ url, body, headers }) => [url, body, headers.authorization])).toEqual([['/api/v1/chat/completions', body, 'Bearer VENICE-SERVER-KEY']])
     expect(JSON.stringify(venice.seen[0]?.headers)).not.toMatch(/203\.0\.113\.7|session=1/)
 
