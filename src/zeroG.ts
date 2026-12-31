@@ -1,6 +1,7 @@
 import { Router, type ErrorRequestHandler, type Request, type Response } from 'express'
 
 import type { ServerConfig } from './config.js'
+import { Enclaves, type EnclaveOptions } from './enclaves.js'
 import { errorWord } from './errorWord.js'
 import { abortOnClose, streamBody, type Fetch } from './proxy.js'
 import { checkSealedChat, readPreview } from './sealedChat.js'
@@ -16,11 +17,6 @@ const LIST_TIMEOUT_MS = 15_000
 const LIST_KEPT_MS = 60_000
 /** Long enough that callers who ask again do not use up the rate allowance chats share. */
 const LIST_REFUSAL_KEPT_MS = 10_000
-
-export interface ZeroGOptions {
-  fetch?: Fetch
-  now?: () => number
-}
 
 interface RouterRequest {
   method: 'GET' | 'POST'
@@ -83,10 +79,10 @@ function bodyOf(req: Request): Uint8Array<ArrayBuffer> {
 
 /**
  * 0G's API under `/api/v1/0g`: chats sealed end to end, the content-free
- * routing preview, and the model and provider lists. Every upstream URL is a
- * constant, so the server's key reaches no other 0G path.
+ * routing preview, the model and provider lists, and the enclaves' proofs.
+ * Every router URL is a constant, so the server's key reaches no other path.
  */
-export function zeroGRoutes(config: ServerConfig, options: ZeroGOptions = {}): Router {
+export function zeroGRoutes(config: ServerConfig, options: EnclaveOptions = {}): Router {
   const router = Router()
   if (config.zeroGApiKey == null) {
     router.use(() => {
@@ -148,6 +144,27 @@ export function zeroGRoutes(config: ServerConfig, options: ZeroGOptions = {}): R
   }
   router.get('/models', list('/v1/models'))
   router.get('/providers', list('/v1/providers?service_type=chatbot'))
+
+  const enclaves = new Enclaves(config, options)
+  const addressOf = (req: Request<{ address: string }>): string => {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(req.params.address)) throw new ZeroGError('invalid_enclave')
+    return req.params.address.toLowerCase()
+  }
+  const answerProof = (res: Response, body: Buffer): void => {
+    res.setHeader('content-type', 'application/json')
+    res.setHeader('x-content-type-options', 'nosniff')
+    res.end(body)
+  }
+  router.get('/enclaves/:address/quote', async (req, res) => {
+    const { body, signature } = await enclaves.quote(addressOf(req), abortOnClose(res))
+    if (signature != null) res.setHeader('zg-quote-signature', signature)
+    answerProof(res, body)
+  })
+  router.get('/enclaves/:address/proxy/signature/:id', async (req, res) => {
+    const address = addressOf(req)
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(req.params.id)) throw new ZeroGError('invalid_signature_id')
+    answerProof(res, await enclaves.signature(address, req.params.id, abortOnClose(res)))
+  })
 
   router.use(() => {
     throw new ZeroGError('not_found')

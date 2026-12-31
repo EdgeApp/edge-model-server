@@ -38,19 +38,24 @@ describe('config', () => {
     const read = (fields: Record<string, unknown>) => asServerConfig({ veniceApiKey: 'v', apiKeys: {}, ...fields })
     expect(read({})).toMatchObject({
       zeroGApiKey: undefined,
-      zeroGBaseUrl: 'https://router-api-cloud.0g.ai'
+      zeroGBaseUrl: 'https://router-api-cloud.0g.ai',
+      zeroGRpcUrl: 'https://evmrpc.0g.ai',
+      zeroGContract: '0x47340d900bdFec2BD393c626E12ea0656F938d84'
     })
-    expect(read({ zeroGBaseUrl: 'http://localhost:1/' }).zeroGBaseUrl).toBe('http://localhost:1')
+    expect(read({ zeroGContract: `0x${'aB'.repeat(20)}` }).zeroGContract).toBe(`0x${'aB'.repeat(20)}`)
+    expect(read({ zeroGBaseUrl: 'http://localhost:1/', zeroGRpcUrl: 'https://rpc.example.com/v1?k=1' })).toMatchObject({ zeroGBaseUrl: 'http://localhost:1', zeroGRpcUrl: 'https://rpc.example.com/v1?k=1' })
     expect(read({ veniceBaseUrl: ' https://example.com:1 ' }).veniceBaseUrl).toBe('https://example.com:1')
     for (const url of ['rpc.example.com', 'ftp://example.com', '']) {
       expect(() => read({ zeroGBaseUrl: url })).toThrow('http or https')
+      expect(() => read({ zeroGRpcUrl: url })).toThrow('http or https')
     }
     for (const url of ['api.venice.ai', 'https//api.venice.ai', '']) expect(() => read({ veniceBaseUrl: url })).toThrow('http or https')
-    for (const field of ['veniceBaseUrl', 'zeroGBaseUrl']) {
+    for (const field of ['veniceBaseUrl', 'zeroGBaseUrl', 'zeroGRpcUrl']) {
       const refusal = expect.objectContaining({ message: expect.not.stringContaining('hunter2') })
       expect(() => read({ [field]: 'https://user:hunter2@example.com' })).toThrow(refusal)
     }
     for (const path of ['/v1', '/?a=1', '//']) expect(() => read({ zeroGBaseUrl: `https://example.com${path}` })).toThrow('no path')
+    for (const zeroGContract of ['0x47340d', '47340d900bdFec2BD393c626E12ea0656F938d84', '']) expect(() => read({ zeroGContract })).toThrow('40 hex digits')
     expect(read({ zeroGApiKey: '' }).zeroGApiKey).toBeUndefined()
     expect(read({ zeroGApiKey: 'sk-1' }).zeroGApiKey).toBe('sk-1')
     for (const end of ['\n', ' ', 'é']) {

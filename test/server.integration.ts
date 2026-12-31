@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
-import { answerAsRouter, answerAsVenice, PRIVATE_HEADERS, rawConfig, readPieces, sealedChat, sign, startStub, ZERO_G_KEY, type Stub } from './helpers.js'
+import { answerAsRouter, answerFromChain, answerJson, encodeService, answerAsVenice, PRIVATE_HEADERS, rawConfig, readPieces, sealedChat, sign, startStub, ZERO_G_KEY, type Stub } from './helpers.js'
 
 const ENTRY = fileURLToPath(new URL('../lib/index.js', import.meta.url))
 
@@ -156,5 +156,27 @@ describe('the built server', () => {
       expect(text).not.toContain(prompt)
       expect(text).not.toContain(ZERO_G_KEY)
     }
+  })
+  it('enclave guards', async () => {
+    const [local, unacknowledged, unregistered] = ['a', 'b', 'c'].map(digit => `0x${digit.repeat(40)}`) as [string, string, string]
+    const services = {
+      [local]: encodeService(local, 'https://localhost/'),
+      [unacknowledged]: encodeService(unacknowledged, 'https://enclave.example.com', 0)
+    }
+    const chain = await startStub((request, res) => answerJson(res, 200, answerFromChain(services, request.body)))
+    const app = await startProcess({ zeroGApiKey: ZERO_G_KEY, zeroGBaseUrl: router.url, zeroGRpcUrl: chain.url })
+    for (const [address, status, code] of [
+      [local, 502, 'enclave_url_refused'],
+      [unacknowledged, 404, 'enclave_not_registered'],
+      [unregistered, 404, 'enclave_not_registered']
+    ] as const) {
+      const path = `/api/v1/0g/enclaves/${address}/quote`
+      const res = await fetch(`${app.origin}${path}`, { headers: { ...PRIVATE_HEADERS, ...signNow('GET', path) } })
+      expect([address, res.status, (await res.json()).error.code]).toEqual([address, status, code])
+    }
+    expect(chain.seen.length).toBe(3)
+    expect(JSON.stringify(chain.seen)).not.toMatch(/203\.0\.113\.7|ZEROG/)
+    expect(await app.stop()).toBe(0)
+    await chain.stop()
   })
 })

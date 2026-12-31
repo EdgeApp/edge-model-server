@@ -13,10 +13,19 @@ const ERRORS = {
     400,
     'A routing preview takes only model, service_type "chatbot", api_format "openai", the placeholder tool "_", tool_choice "auto", "none" or "required", max_tokens and reasoning_effort'
   ],
+  invalid_enclave: [400, 'An enclave is named by its address: 0x and 40 hex digits'],
+  invalid_signature_id: [400, 'A signature id is 1 to 64 letters, digits, _ or -'],
   router_unreachable: [502, '0G did not answer'],
   router_timeout: [504, '0G did not answer in time; a chat may still finish and be charged'],
   router_broke_off: [502, '0G broke off before it answered; a chat may still finish and be charged'],
-  router_refused_key: [502, "0G refused the server's key"]
+  router_refused_key: [502, "0G refused the server's key"],
+  enclave_not_registered: [404, "0G's chain has no such enclave, or has not acknowledged its signer"],
+  chain_unreachable: [502, "0G's chain did not give a usable answer"],
+  chain_busy: [503, 'Too many chain lookups are open; try again'],
+  enclave_url_refused: [502, 'The enclave is registered at an address the server does not call'],
+  signature_not_found: [404, 'The enclave has no such signature, or not yet; try again'],
+  enclave_failed: [502, 'The enclave did not give a usable answer'],
+  enclave_timeout: [504, 'The enclave did not answer in time']
 } as const satisfies Record<string, readonly [status: number, message: string]>
 
 export type ZeroGErrorCode = keyof typeof ERRORS

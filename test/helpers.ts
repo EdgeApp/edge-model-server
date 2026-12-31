@@ -126,7 +126,9 @@ export async function startApp(config: ServerConfig, options: ServerOptions = {}
     origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     lines,
     stop: async () => {
-      await new Promise(resolve => server.close(resolve))
+      const closed = new Promise(resolve => server.close(resolve))
+      server.closeAllConnections()
+      await closed
     }
   }
 }
@@ -180,4 +182,21 @@ export function answerAsRouter(request: Seen, res: ServerResponse): void {
   else if (path === '/v1/models') answerJson(res, 200, { data: [{ id: 'glm-5.3' }] }, { 'x-ratelimit-remaining': '9' })
   else if (path === '/v1/providers') answerJson(res, 200, { providers: ['p'] })
   else answerJson(res, 404, { error: 'the stub router has no such path' })
+}
+
+/** A `getService` reply as the chain encodes it, holding what the server reads. */
+export function encodeService(address: string, url: string, acknowledged = 1): string {
+  const text = Buffer.from(url)
+  const word = (value: number | string): string => BigInt(value).toString(16).padStart(64, '0')
+  const struct = [address, 0, 11 * 32, 0, 0, 0, 0, 0, 0, '0xaa', acknowledged, text.length]
+  return `0x${[32, ...struct].map(word).join('')}${text.toString('hex').padEnd(Math.ceil(text.length / 32) * 64, '0')}`
+}
+
+/** The JSON-RPC answer for an address: its service, or `execution reverted` when `services` has none. */
+export function answerFromChain(services: Record<string, string>, body: string): unknown {
+  const { method, params } = JSON.parse(body)
+  const [{ data }, block] = params
+  if (method !== 'eth_call' || block !== 'latest' || !data.startsWith('0x15a52302')) throw new Error(`unexpected chain call: ${body}`)
+  const result = services[`0x${data.slice(-40)}`]
+  return { jsonrpc: '2.0', id: 1, ...(result == null ? { error: { code: 3, message: 'execution reverted' } } : { result }) }
 }

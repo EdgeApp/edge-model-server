@@ -61,6 +61,12 @@ const asUrlText: Cleaner<string> = raw => {
   return asString(raw).trim()
 }
 
+const asContractAddress: Cleaner<string> = raw => {
+  const address = asString(raw)
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new TypeError('Expected 0x and 40 hex digits')
+  return address
+}
+
 export const asServerConfig = asObject({
   httpHost: asOptional(asString, '127.0.0.1'),
   httpPort: asOptional(asNumber, 8018),
@@ -72,6 +78,10 @@ export const asServerConfig = asObject({
   zeroGApiKey: asOptionalKey,
   /** 0G's router for sealed requests. */
   zeroGBaseUrl: asOptional(asOrigin, 'https://router-api-cloud.0g.ai'),
+  /** The JSON-RPC endpoint of 0G's chain, where its enclaves are registered. */
+  zeroGRpcUrl: asOptional(asUrlText, 'https://evmrpc.0g.ai'),
+  /** The registry of 0G's enclaves on that chain. */
+  zeroGContract: asOptional(asContractAddress, '0x47340d900bdFec2BD393c626E12ea0656F938d84'),
   /** How far a request's `X-Timestamp` may be from the server's clock. */
   timestampWindowSec: asOptional(asNumber, 300),
   maxBodyBytes: asOptional(asNumber, 25 * 1024 * 1024),

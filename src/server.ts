@@ -3,15 +3,14 @@ import { readFileSync } from 'node:fs'
 import express, { type Express } from 'express'
 
 import type { ServerConfig } from './config.js'
+import type { EnclaveOptions } from './enclaves.js'
 import { requireHmac, type Caller } from './hmacAuth.js'
-import { proxyToVenice, type Fetch } from './proxy.js'
+import { proxyToVenice } from './proxy.js'
 import { zeroGErrors, zeroGRoutes } from './zeroG.js'
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
 
-export interface ServerOptions {
-  fetch?: Fetch
-  now?: () => number
+export interface ServerOptions extends EnclaveOptions {
   log?: (line: string) => void
 }
 

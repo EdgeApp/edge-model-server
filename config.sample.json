@@ -5,6 +5,8 @@
   "veniceApiKey": "<the server's Venice API key>",
   "zeroGApiKey": "<the server's 0G API key>",
   "zeroGBaseUrl": "https://router-api-cloud.0g.ai",
+  "zeroGRpcUrl": "https://evmrpc.0g.ai",
+  "zeroGContract": "0x47340d900bdFec2BD393c626E12ea0656F938d84",
   "timestampWindowSec": 300,
   "apiKeys": {
     "eddy": {
