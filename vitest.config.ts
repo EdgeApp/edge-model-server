@@ -9,7 +9,7 @@ export default defineConfig({
       // The entry point only reads the config file and listens; the tests start the server directly.
       exclude: ['src/index.ts'],
       reporter: ['text', 'json-summary'],
-      thresholds: { lines: 90 }
+      thresholds: { lines: 90, perFile: true }
     }
   }
 })
