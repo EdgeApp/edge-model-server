@@ -15,14 +15,17 @@ export interface ServerOptions {
 }
 
 /**
- * The app: `GET /` names the server; everything under `/api/v1` is Venice's
- * API, signed by an Edge API key on the way in and authorised with the
- * server's Venice key on the way out.
+ * The app: `GET /` names the server; everything under `/api/v1` is signed by
+ * an Edge API key on the way in. `/api/v1/venice/<path>` is Venice's
+ * `/api/v1/<path>`, authorised with the server's own key on the way out; no
+ * other path has a provider.
  */
 export function makeServer(config: ServerConfig, options: ServerOptions = {}): Express {
   const log = options.log ?? (line => console.log(line))
   const app = express()
   app.disable('x-powered-by')
+  // Express's own error page then shows no stack trace.
+  app.set('env', 'production')
   app.set('trust proxy', 'loopback')
 
   app.get('/', (_req, res) => {
@@ -40,7 +43,7 @@ export function makeServer(config: ServerConfig, options: ServerOptions = {}): E
     })
     next()
   })
-  app.all('/api/v1/{*path}', proxyToVenice(config, options.fetch))
+  app.use('/api/v1/venice', proxyToVenice(config, options.fetch))
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' })

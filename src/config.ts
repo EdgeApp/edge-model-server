@@ -32,11 +32,25 @@ const asApiKeys: Cleaner<Record<string, ApiKeyEntry>> = raw => {
   return entries
 }
 
+/** An http or https URL. The error does not quote it, as it can hold a key. */
+const asHttpUrl: Cleaner<URL> = raw => {
+  const url = URL.parse(asString(raw))
+  if (url == null || !/^https?:$/.test(url.protocol)) throw new TypeError('Expected an http or https URL')
+  // `fetch` refuses them.
+  if (url.username !== '' || url.password !== '') throw new TypeError('Expected a URL without credentials')
+  return url
+}
+
+const asUrlText: Cleaner<string> = raw => {
+  asHttpUrl(raw)
+  return asString(raw).trim()
+}
+
 export const asServerConfig = asObject({
   httpHost: asOptional(asString, '127.0.0.1'),
   httpPort: asOptional(asNumber, 8018),
   /** Venice's origin; the request path (`/api/v1/…`) is appended to it. */
-  veniceBaseUrl: asOptional(asString, 'https://api.venice.ai'),
+  veniceBaseUrl: asOptional(asUrlText, 'https://api.venice.ai'),
   /** The server's own Venice key, sent as `Authorization: Bearer`. */
   veniceApiKey: asString,
   /** How far a request's `X-Timestamp` may be from the server's clock. */
