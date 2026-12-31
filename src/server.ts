@@ -5,6 +5,7 @@ import express, { type Express } from 'express'
 import type { ServerConfig } from './config.js'
 import { requireHmac, type Caller } from './hmacAuth.js'
 import { proxyToVenice, type Fetch } from './proxy.js'
+import { zeroGErrors, zeroGRoutes } from './zeroG.js'
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
 
@@ -16,9 +17,9 @@ export interface ServerOptions {
 
 /**
  * The app: `GET /` names the server; everything under `/api/v1` is signed by
- * an Edge API key on the way in. `/api/v1/venice/<path>` is Venice's
- * `/api/v1/<path>`, authorised with the server's own key on the way out; no
- * other path has a provider.
+ * an Edge API key on the way in and authorised with the server's own key on
+ * the way out. `/api/v1/0g/<path>` is 0G and `/api/v1/venice/<path>` is
+ * Venice's `/api/v1/<path>`; no other path has a provider.
  */
 export function makeServer(config: ServerConfig, options: ServerOptions = {}): Express {
   const log = options.log ?? (line => console.log(line))
@@ -32,7 +33,7 @@ export function makeServer(config: ServerConfig, options: ServerOptions = {}): E
     res.json({ name: 'edge-model-server', version })
   })
 
-  // Every body is read raw: it is what the caller signed and what Venice receives.
+  // Every body is read raw: it is what the caller signed and what the provider receives.
   app.use('/api/v1', express.raw({ type: () => true, limit: config.maxBodyBytes }))
   app.use('/api/v1', requireHmac(config, options.now))
   app.use('/api/v1', (req, res, next) => {
@@ -43,6 +44,7 @@ export function makeServer(config: ServerConfig, options: ServerOptions = {}): E
     })
     next()
   })
+  app.use('/api/v1/0g', zeroGRoutes(config, options), zeroGErrors)
   app.use('/api/v1/venice', proxyToVenice(config, options.fetch))
 
   app.use((_req, res) => {

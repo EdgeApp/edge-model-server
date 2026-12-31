@@ -137,12 +137,47 @@ export function sign(method: string, pathAndQuery: string, body: string, key = '
   return { authorization: `HMAC ${key} ${signature}`, 'x-timestamp': timestamp }
 }
 
-/** Headers a caller or the proxy in front of the server may add, none of which a provider may see. */
+export const ZERO_G_KEY = 'ZEROG-SERVER-KEY'
+
+export const PLACEHOLDER_TOOL = { type: 'function', function: { name: '_' } }
+
+/** A well-formed `_e2ee` envelope; its values are made up. */
+export const ENVELOPE = {
+  v: 1,
+  kem_id: '0x0020',
+  key_id: 'AAECAwQFBgc',
+  signer_addr: '0x00000000000000000000000000000000000000aa',
+  client_eph_pub: 'Y2xpZW50LWVwaGVtZXJhbA',
+  enc: 'ZW5jYXBzdWxhdGVk',
+  sealed_fields: ['messages', 'tools', 'tool_choice', '_bind'],
+  unbound_fields: ['model'],
+  ciphertext: 'c2VhbGVk-_c2VhbGVk'
+}
+
+export function sealedChat(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return { model: 'glm-5.3', _e2ee: ENVELOPE, ...overrides }
+}
+
+/** Headers a caller or the proxy in front of the server may add, none of which 0G may see. */
 export const PRIVATE_HEADERS = {
   'x-forwarded-for': '203.0.113.7',
   forwarded: 'for=203.0.113.7',
   'x-real-ip': '203.0.113.7',
   'cf-connecting-ip': '203.0.113.7',
   cookie: 'session=1',
-  'user-agent': 'caller/1.0'
+  'user-agent': 'caller/1.0',
+  'x-0g-client-ip': '203.0.113.7'
+}
+
+/** A stand-in for 0G's router, answering by path. */
+export function answerAsRouter(request: Seen, res: ServerResponse): void {
+  const path = request.url.split('?')[0]
+  if (path === '/v1/chat/completions') {
+    const headers = { 'zg-res-key': 'res-1', 'x-request-id': 'req-1', 'set-cookie': 'a=1', 'x-ratelimit-remaining': '9' }
+    if (JSON.parse(request.body).stream === true) answerStream(res, headers)
+    else answerJson(res, 200, { _e2ee: { ciphertext: 'cmVwbHk' }, usage: { total_tokens: 3 } }, headers)
+  } else if (path === '/v1/routing/preview') answerJson(res, 200, { providers: [] })
+  else if (path === '/v1/models') answerJson(res, 200, { data: [{ id: 'glm-5.3' }] }, { 'x-ratelimit-remaining': '9' })
+  else if (path === '/v1/providers') answerJson(res, 200, { providers: ['p'] })
+  else answerJson(res, 404, { error: 'the stub router has no such path' })
 }

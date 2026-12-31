@@ -7,16 +7,18 @@ import { fileURLToPath } from 'node:url'
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
-import { answerAsVenice, rawConfig, PRIVATE_HEADERS, readPieces, sign, startStub, type Stub } from './helpers.js'
+import { answerAsRouter, answerAsVenice, PRIVATE_HEADERS, rawConfig, readPieces, sealedChat, sign, startStub, ZERO_G_KEY, type Stub } from './helpers.js'
 
 const ENTRY = fileURLToPath(new URL('../lib/index.js', import.meta.url))
 
 let venice: Stub
+let router: Stub
 beforeAll(async () => {
   venice = await startStub(answerAsVenice)
+  router = await startStub(answerAsRouter)
 })
 afterAll(async () => {
-  await venice.stop()
+  await Promise.all([venice.stop(), router.stop()])
 })
 
 const children: ChildProcess[] = []
@@ -90,5 +92,69 @@ describe('the built server', () => {
     expect((await fetch(`${app.origin}/api/v1/venice/models`)).status).toBe(401)
     expect(venice.seen.length).toBe(1)
     expect(await app.stop()).toBe(0)
+  })
+
+  it('sealed 0G chat', async () => {
+    const app = await startProcess({ zeroGApiKey: ZERO_G_KEY, zeroGBaseUrl: router.url })
+    expect(app.output()).toContain(`0G at ${router.url}`)
+    router.seen.length = 0
+    const path = '/api/v1/0g/chat/completions'
+    for (const stream of [false, true]) {
+      const body = JSON.stringify(sealedChat({ stream }), null, 1)
+      const res = await fetch(`${app.origin}${path}`, { method: 'POST', headers: { ...PRIVATE_HEADERS, ...signNow('POST', path, body), 'content-type': 'application/json' }, body })
+      const pieces = await readPieces(res)
+      expect([res.status, res.headers.get('zg-res-key')]).toEqual([200, 'res-1'])
+      if (stream) {
+        expect(pieces.join('')).toBe(STREAMED)
+        expect(pieces.length).toBeGreaterThan(1)
+      } else expect(JSON.parse(pieces.join(''))).toHaveProperty('_e2ee')
+
+      const seen = router.seen.at(-1)
+      expect([seen?.body, seen?.headers.authorization]).toEqual([body, `Bearer ${ZERO_G_KEY}`])
+      expect(JSON.stringify(seen?.headers)).not.toContain('203.0.113.7')
+    }
+
+    const preview = '/api/v1/0g/routing/preview'
+    const body = '{"model":"glm-5.3"}'
+    expect((await fetch(`${app.origin}${preview}`, { method: 'POST', headers: signNow('POST', preview, body), body })).status).toBe(200)
+    for (const list of ['/api/v1/0g/models', '/api/v1/0g/providers']) expect((await fetch(`${app.origin}${list}`, { headers: signNow('GET', list) })).status).toBe(200)
+    expect(router.seen.length).toBe(5)
+    expect(app.output()).not.toContain(ZERO_G_KEY)
+    expect(await app.stop()).toBe(0)
+  })
+
+  it('0G refusals', async () => {
+    const prompt = 'my-private-prompt'
+    const path = '/api/v1/0g/chat/completions'
+    const post = async (origin: string, to: string, body: string) => {
+      const res = await fetch(`${origin}${to}`, { method: 'POST', headers: signNow('POST', to, body), body })
+      return { status: res.status, text: await res.text() }
+    }
+    const code = (text: string) => JSON.parse(text).error.code
+    const unsealed = JSON.stringify({ model: 'glm-5.3', messages: [{ role: 'user', content: prompt }] })
+    router.seen.length = 0
+
+    const app = await startProcess({ zeroGApiKey: ZERO_G_KEY, zeroGBaseUrl: router.url, maxBodyBytes: 1000 })
+    const refused = await post(app.origin, path, unsealed)
+    expect([refused.status, code(refused.text)]).toEqual([400, 'not_sealed'])
+    const account = await fetch(`${app.origin}/api/v1/0g/account`, { headers: signNow('GET', '/api/v1/0g/account') })
+    expect(account.status).toBe(404)
+    const large = await post(app.origin, path, JSON.stringify({ messages: prompt.repeat(100) }))
+    expect([large.status, code(large.text)]).toEqual([413, 'body_too_large'])
+    expect(large.text + app.output()).not.toMatch(/node_modules|\.js:\d/)
+    expect(await app.stop()).toBe(0)
+
+    const off = await startProcess()
+    expect(off.output()).toContain('0G off')
+    const none = await post(off.origin, path, unsealed)
+    expect([none.status, code(none.text)]).toEqual([503, 'zero_g_off'])
+    expect((await post(off.origin, '/api/v1/venice/chat/completions', unsealed)).status).toBe(200)
+    expect(await off.stop()).toBe(0)
+
+    expect(router.seen).toEqual([])
+    for (const text of [refused.text, large.text, app.output(), off.output()]) {
+      expect(text).not.toContain(prompt)
+      expect(text).not.toContain(ZERO_G_KEY)
+    }
   })
 })

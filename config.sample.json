@@ -3,6 +3,8 @@
   "httpPort": 8018,
   "veniceBaseUrl": "https://api.venice.ai",
   "veniceApiKey": "<the server's Venice API key>",
+  "zeroGApiKey": "<the server's 0G API key>",
+  "zeroGBaseUrl": "https://router-api-cloud.0g.ai",
   "timestampWindowSec": 300,
   "apiKeys": {
     "eddy": {

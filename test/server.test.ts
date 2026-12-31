@@ -34,11 +34,29 @@ describe('config', () => {
     expect(() => asServerConfig({ veniceApiKey: 'v', apiKeys: { a: { key: 'k', secret: '00' }, b: { key: 'k', secret: '01' } } })).toThrow('listed twice')
   })
 
-  it('refuses a Venice address that fetch could not use, without quoting it', () => {
-    const read = (veniceBaseUrl: string) => asServerConfig({ veniceApiKey: 'v', apiKeys: {}, veniceBaseUrl })
-    expect(read(' https://example.com:1 ').veniceBaseUrl).toBe('https://example.com:1')
-    for (const url of ['api.venice.ai', 'https//api.venice.ai', '']) expect(() => read(url)).toThrow('http or https')
-    expect(() => read('https://user:hunter2@example.com')).toThrow(expect.objectContaining({ message: expect.not.stringContaining('hunter2') }))
+  it('takes 0G settings, off without a key, and refuses a key no header can carry without quoting it', () => {
+    const read = (fields: Record<string, unknown>) => asServerConfig({ veniceApiKey: 'v', apiKeys: {}, ...fields })
+    expect(read({})).toMatchObject({
+      zeroGApiKey: undefined,
+      zeroGBaseUrl: 'https://router-api-cloud.0g.ai'
+    })
+    expect(read({ zeroGBaseUrl: 'http://localhost:1/' }).zeroGBaseUrl).toBe('http://localhost:1')
+    expect(read({ veniceBaseUrl: ' https://example.com:1 ' }).veniceBaseUrl).toBe('https://example.com:1')
+    for (const url of ['rpc.example.com', 'ftp://example.com', '']) {
+      expect(() => read({ zeroGBaseUrl: url })).toThrow('http or https')
+    }
+    for (const url of ['api.venice.ai', 'https//api.venice.ai', '']) expect(() => read({ veniceBaseUrl: url })).toThrow('http or https')
+    for (const field of ['veniceBaseUrl', 'zeroGBaseUrl']) {
+      const refusal = expect.objectContaining({ message: expect.not.stringContaining('hunter2') })
+      expect(() => read({ [field]: 'https://user:hunter2@example.com' })).toThrow(refusal)
+    }
+    for (const path of ['/v1', '/?a=1', '//']) expect(() => read({ zeroGBaseUrl: `https://example.com${path}` })).toThrow('no path')
+    expect(read({ zeroGApiKey: '' }).zeroGApiKey).toBeUndefined()
+    expect(read({ zeroGApiKey: 'sk-1' }).zeroGApiKey).toBe('sk-1')
+    for (const end of ['\n', ' ', 'é']) {
+      const refusal = expect.objectContaining({ message: expect.not.stringContaining('sk-1') })
+      expect(() => read({ zeroGApiKey: `sk-1${end}` })).toThrow(refusal)
+    }
   })
 
   it('reads a file and refuses an empty Venice key', () => {
